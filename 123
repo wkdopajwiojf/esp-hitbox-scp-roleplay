@@ -1,0 +1,108 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Camera = workspace.CurrentCamera
+local localPlayer = Players.LocalPlayer
+local playerBoxes = {}
+
+-- ฟังก์ชันทำความสะอาด
+local function destroyESP(player)
+    if playerBoxes[player] then
+        for _, obj in pairs(playerBoxes[player]) do
+            if obj.Remove then obj:Remove() end
+        end
+        playerBoxes[player] = nil
+    end
+end
+
+Players.PlayerRemoving:Connect(destroyESP)
+
+-- ฟังก์ชันสร้าง Drawing Objects
+local function createESP()
+    local box = Drawing.new("Square")
+    box.Visible = false
+    box.Thickness = 1.5
+    box.Filled = false
+    
+    local bar = Drawing.new("Line")
+    bar.Visible = false
+    bar.Thickness = 2
+    
+    local distText = Drawing.new("Text")
+    distText.Visible = false
+    distText.Center = true
+    distText.Outline = true
+    distText.Size = 13
+    distText.Color = Color3.fromRGB(255, 255, 255)
+    
+    return {Box = box, Bar = bar, Text = distText}
+end
+
+-- อัปเดต ESP และขยายหัว (รวมทุกคน)
+local function updateESP()
+    for _, player in pairs(Players:GetPlayers()) do
+        -- เงื่อนไข: ไม่ใช่ตัวเราเอง และมีตัวละคร
+        if player ~= localPlayer and player.Character then
+            local rootPart = player.Character:FindFirstChild("HumanoidRootPart")
+            local humanoid = player.Character:FindFirstChild("Humanoid")
+            local head = player.Character:FindFirstChild("Head")
+
+            if rootPart and humanoid and humanoid.Health > 0 then
+                -- ฟังก์ชันขยายหัว (ใช้กับทุกคน)
+                if head and head.Size ~= Vector3.new(3, 3, 3) then
+                    head.Size = Vector3.new(3, 3, 3)
+                    head.Transparency = 0.5 
+                    head.CanCollide = false
+                end
+
+                local rootPos, onScreen = Camera:WorldToViewportPoint(rootPart.Position)
+                
+                if not playerBoxes[player] then playerBoxes[player] = createESP() end
+                local esp = playerBoxes[player]
+                
+                if onScreen then
+                    -- ใช้สีทีม ถ้าไม่มีทีมให้ใช้สีขาว
+                    local teamColor = player.TeamColor and player.TeamColor.Color or Color3.fromRGB(255, 255, 255)
+                    
+                    local headPos = Camera:WorldToViewportPoint(head.Position + Vector3.new(0, 0.5, 0))
+                    local height = math.abs(rootPos.Y - headPos.Y) * 2
+                    local width = height / 2
+
+                    esp.Box.Color = teamColor
+                    esp.Box.Size = Vector2.new(width, height)
+                    esp.Box.Position = Vector2.new(rootPos.X - width / 2, rootPos.Y - height / 2)
+                    esp.Box.Visible = true
+
+                    -- หลอดเลือดสีแดงไปเขียว (ไม่เปลี่ยนตามทีม)
+                    local healthPercent = math.clamp(humanoid.Health / humanoid.MaxHealth, 0, 1)
+                    local barX = rootPos.X - (width / 2) - 6
+                    local barBottomY = rootPos.Y + (height / 2)
+                    
+                    esp.Bar.From = Vector2.new(barX, barBottomY)
+                    esp.Bar.To = Vector2.new(barX, barBottomY - (height * healthPercent))
+                    esp.Bar.Color = Color3.fromHSV(healthPercent * 0.3, 1, 1)
+                    esp.Bar.Visible = true
+
+                    local dist = (localPlayer.Character.HumanoidRootPart.Position - rootPart.Position).Magnitude
+                    esp.Text.Position = Vector2.new(rootPos.X, rootPos.Y + height / 2 + 2)
+                    esp.Text.Text = math.floor(dist) .. " studs"
+                    esp.Text.Visible = true
+                else
+                    esp.Box.Visible = false
+                    esp.Bar.Visible = false
+                    esp.Text.Visible = false
+                end
+            else
+                destroyESP(player)
+            end
+        else
+            -- ซ่อน ESP ถ้าไม่มีตัวละคร
+            if playerBoxes[player] then
+                playerBoxes[player].Box.Visible = false
+                playerBoxes[player].Bar.Visible = false
+                playerBoxes[player].Text.Visible = false
+            end
+        end
+    end
+end
+
+RunService.RenderStepped:Connect(updateESP)
